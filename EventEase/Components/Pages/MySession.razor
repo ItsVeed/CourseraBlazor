@@ -1,0 +1,141 @@
+@page "/session"
+@implements IDisposable
+@inject UserSessionState Session
+@inject EventService EventService
+
+<PageTitle>My Session - EventEase</PageTitle>
+
+<h1>My Session</h1>
+
+@if (!Session.IsLoaded)
+{
+    <p class="text-muted">Loading your session…</p>
+}
+else
+{
+    <p class="text-muted">Session started @Session.SessionStarted.ToLocalTime().ToString("ddd d MMM, HH:mm"). It is kept while this browser tab is open, including across page reloads.</p>
+
+    @if (Session.IsKnownUser)
+    {
+        <div class="card mb-4 col-md-6">
+            <div class="card-body">
+                <h5 class="card-title">@Session.UserName</h5>
+                <p class="card-text text-muted mb-3">@Session.Email</p>
+                <button class="btn btn-outline-danger btn-sm" @onclick="EndSessionAsync">End session</button>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="card mb-4 col-md-6">
+            <div class="card-body">
+                <h5 class="card-title">Start your session</h5>
+                <p class="card-text text-muted">Tell us who you are and we'll pre-fill your registrations.</p>
+                <EditForm Model="profile" OnValidSubmit="SaveProfileAsync" FormName="profile">
+                    <DataAnnotationsValidator />
+                    <div class="mb-2">
+                        <label class="form-label" for="profileName">Name</label>
+                        <InputText id="profileName" class="form-control" @bind-Value="profile.Name" />
+                        <ValidationMessage For="() => profile.Name" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="profileEmail">Email</label>
+                        <InputText id="profileEmail" type="email" class="form-control" @bind-Value="profile.Email" />
+                        <ValidationMessage For="() => profile.Email" />
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm">Start session</button>
+                </EditForm>
+            </div>
+        </div>
+    }
+
+    <h2 class="h4">My registrations</h2>
+    @if (Session.RegisteredEventIds.Count == 0)
+    {
+        <p class="text-muted">You haven't registered for any events in this session. <a href="events">Browse events</a>.</p>
+    }
+    else
+    {
+        <ul class="list-group mb-4 col-md-8">
+            @foreach (var id in Session.RegisteredEventIds)
+            {
+                var evt = EventService.GetById(id);
+                var attendee = Session.Email is null ? null : EventService.FindAttendee(id, Session.Email);
+                <li class="list-group-item d-flex justify-content-between align-items-center" @key="id">
+                    @if (evt is null)
+                    {
+                        <span class="text-muted">Event @id (no longer available)</span>
+                    }
+                    else
+                    {
+                        <span>
+                            <a href="events/@evt.Id">@evt.Name</a>
+                            <span class="text-muted small"> · @evt.Date.ToString("d MMM yyyy")@(attendee is null ? "" : $" · {attendee.Tickets} ticket(s)")</span>
+                        </span>
+                        @if (attendee?.IsCheckedIn == true)
+                        {
+                            <span class="badge text-bg-success">Checked in</span>
+                        }
+                        else
+                        {
+                            <span class="badge text-bg-secondary">Registered</span>
+                        }
+                    }
+                </li>
+            }
+        </ul>
+    }
+
+    <h2 class="h4">Recently viewed</h2>
+    @if (Session.RecentlyViewed.Count == 0)
+    {
+        <p class="text-muted">No events viewed yet.</p>
+    }
+    else
+    {
+        <ul class="col-md-8">
+            @foreach (var id in Session.RecentlyViewed)
+            {
+                var evt = EventService.GetById(id);
+                if (evt is not null)
+                {
+                    <li @key="id"><a href="events/@evt.Id">@evt.Name</a></li>
+                }
+            }
+        </ul>
+    }
+}
+
+@code {
+    private UserProfile profile = new();
+
+    protected override void OnInitialized()
+    {
+        Session.Changed += OnChanged;
+        EventService.Changed += OnChanged; // live check-in status
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await Session.EnsureLoadedAsync();
+        }
+    }
+
+    private async Task SaveProfileAsync()
+    {
+        await Session.SetUserAsync(profile.Name, profile.Email);
+        profile = new();
+    }
+
+    private Task EndSessionAsync() => Session.EndSessionAsync();
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Session.Changed -= OnChanged;
+        EventService.Changed -= OnChanged;
+    }
+}

@@ -1,0 +1,75 @@
+@page "/events/{Id:int:min(1)}"
+@inject EventService EventService
+@inject UserSessionState Session
+
+@if (evt is null)
+{
+    <NotFoundMessage Title="Event not found">We couldn't find an event with ID @Id.</NotFoundMessage>
+}
+else
+{
+    <PageTitle>@evt.Name - EventEase</PageTitle>
+
+    <h1>@evt.Name</h1>
+    <p>@evt.Description</p>
+    <p class="text-muted">
+        @registrationCount @(registrationCount == 1 ? "registration" : "registrations") &middot;
+        @(seatsRemaining > 0 ? $"{seatsRemaining} of {evt.Capacity} seats left" : "Sold out")
+    </p>
+
+    <div class="row">
+        <div class="col-md-6">
+            @* Editable card: inputs are two-way bound to a validated draft and saved through the service. *@
+            <EventCard Event="evt" Editable="true" ShowLinks="false" OnSave="SaveAsync" />
+        </div>
+    </div>
+
+    <div class="mt-3 d-flex flex-wrap gap-2">
+        @if (seatsRemaining > 0)
+        {
+            <a class="btn btn-primary" href="events/@evt.Id/register">Register for this event</a>
+        }
+        <a class="btn btn-outline-primary" href="events/@evt.Id/attendance">Attendance</a>
+        <a class="btn btn-outline-secondary" href="events">Back to events</a>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private Event? evt;
+    private int registrationCount;
+    private int seatsRemaining;
+    private int trackedId;
+
+    protected override void OnParametersSet()
+    {
+        evt = EventService.GetById(Id);
+        registrationCount = evt is null ? 0 : EventService.GetRegistrationCount(evt.Id);
+        seatsRemaining = evt is null ? 0 : EventService.GetSeatsRemaining(evt.Id);
+    }
+
+    // Recording the view uses browser storage, which is only available after the first interactive render.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (evt is not null && trackedId != Id)
+        {
+            trackedId = Id;
+            await Session.TrackViewAsync(Id);
+        }
+    }
+
+    private Task<bool> SaveAsync(EventEditModel draft)
+    {
+        var ok = EventService.Update(Id, draft);
+        if (ok)
+        {
+            evt = EventService.GetById(Id);
+            // OnSave is a plain Func (it returns a result), so unlike EventCallback it doesn't
+            // re-render this page automatically - do it explicitly so the heading updates.
+            StateHasChanged();
+        }
+        return Task.FromResult(ok);
+    }
+}

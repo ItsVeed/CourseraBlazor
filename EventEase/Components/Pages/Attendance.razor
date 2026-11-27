@@ -1,0 +1,100 @@
+@page "/attendance"
+@implements IDisposable
+@inject EventService EventService
+
+<PageTitle>Attendance - EventEase</PageTitle>
+
+<h1>Attendance Tracker</h1>
+<p class="text-muted">Bookings and check-ins across all events. Updates live as people register and check in.</p>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body"><div class="stat-value">@totalEvents</div><div class="stat-label">Events</div></div></div></div>
+    <div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body"><div class="stat-value">@totalRegistrations</div><div class="stat-label">Registrations</div></div></div></div>
+    <div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body"><div class="stat-value">@totalTickets</div><div class="stat-label">Tickets booked</div></div></div></div>
+    <div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body"><div class="stat-value">@overallRate%</div><div class="stat-label">Checked in</div></div></div></div>
+</div>
+
+<div class="mb-3 col-md-6">
+    <label class="form-label visually-hidden" for="attendanceSearch">Search events</label>
+    <input id="attendanceSearch" class="form-control" placeholder="Search events by name or location"
+           @bind="search" @bind:event="oninput" @bind:after="ApplyFilter" />
+</div>
+
+@if (filtered.Count == 0)
+{
+    <p class="text-muted">No events match "@search".</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table align-middle attendance-table">
+            <thead>
+                <tr>
+                    <th>Event</th>
+                    <th class="d-none d-md-table-cell">Date</th>
+                    <th>Booked</th>
+                    <th class="d-none d-sm-table-cell">Checked in</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @* Virtualized so the table stays responsive with thousands of events. *@
+                <Virtualize Items="filtered" ItemSize="57" OverscanCount="10" SpacerElement="tr" Context="s">
+                    <tr>
+                        <td class="text-truncate" style="max-width: 18rem">@s.Event.Name</td>
+                        <td class="d-none d-md-table-cell text-nowrap">@s.Event.Date.ToString("d MMM yyyy")</td>
+                        <td style="min-width: 9rem">
+                            <div class="small">@s.TicketsSold / @s.Capacity</div>
+                            <div class="progress" role="progressbar" aria-label="Tickets booked" aria-valuenow="@s.PercentSold" aria-valuemin="0" aria-valuemax="100" style="height: 6px">
+                                <div class="progress-bar @(s.SeatsRemaining == 0 ? "bg-danger" : "")" style="width: @(s.PercentSold)%"></div>
+                            </div>
+                        </td>
+                        <td class="d-none d-sm-table-cell">@s.TicketsCheckedIn (@s.AttendanceRate%)</td>
+                        <td class="text-end"><a class="btn btn-outline-primary btn-sm" href="events/@s.Event.Id/attendance">Manage</a></td>
+                    </tr>
+                </Virtualize>
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private IReadOnlyList<AttendanceSummary> all = [];
+    private List<AttendanceSummary> filtered = [];
+    private string search = string.Empty;
+    private int totalEvents, totalRegistrations, totalTickets, overallRate;
+
+    protected override void OnInitialized()
+    {
+        EventService.Changed += OnServiceChanged;
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        all = EventService.GetAttendanceSummaries();
+        totalEvents = all.Count;
+        totalRegistrations = all.Sum(s => s.Registrations);
+        totalTickets = all.Sum(s => s.TicketsSold);
+        var checkedIn = all.Sum(s => s.TicketsCheckedIn);
+        overallRate = totalTickets == 0 ? 0 : (int)Math.Round(checkedIn * 100.0 / totalTickets);
+        ApplyFilter();
+    }
+
+    private void ApplyFilter()
+    {
+        var term = search.Trim();
+        filtered = term.Length == 0
+            ? [.. all]
+            : all.Where(s => s.Event.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                             s.Event.Location.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    private void OnServiceChanged() => _ = InvokeAsync(() =>
+    {
+        Refresh();
+        StateHasChanged();
+    });
+
+    public void Dispose() => EventService.Changed -= OnServiceChanged;
+}

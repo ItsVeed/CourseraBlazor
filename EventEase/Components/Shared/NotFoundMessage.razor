@@ -1,0 +1,29 @@
+@* Shared "not found" UI. Sets HTTP 404 during server prerendering so crawlers and tools see the real status. *@
+
+<PageTitle>@Title - EventEase</PageTitle>
+
+<div class="not-found">
+    <h1>@Title</h1>
+    <p>@ChildContent</p>
+    <a class="btn btn-primary" href="events">Browse events</a>
+</div>
+
+@code {
+    [Parameter]
+    public string Title { get; set; } = "Page not found";
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    // Only supplied during prerendering; null once the component is interactive.
+    [CascadingParameter]
+    public HttpContext? HttpContext { get; set; }
+
+    protected override void OnInitialized()
+    {
+        if (HttpContext is { Response.HasStarted: false })
+        {
+            HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;
+        }
+    }
+}

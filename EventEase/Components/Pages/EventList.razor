@@ -1,0 +1,42 @@
+@page "/"
+@page "/events"
+@inject EventService EventService
+
+<PageTitle>Events - EventEase</PageTitle>
+
+<h1>Upcoming Events</h1>
+<p class="text-muted">Browse our upcoming corporate and social events. Showing @events.Count events.</p>
+
+@if (events.Count == 0)
+{
+    <p>No events are scheduled yet.</p>
+}
+else
+{
+    @* Virtualize renders only the rows in (or near) the viewport, so the page stays fast with thousands of events.
+       ItemSize must match the .event-row height in app.css. *@
+    <div class="event-list">
+        <Virtualize Items="events" ItemSize="@RowHeight" OverscanCount="5" Context="e">
+            <ItemContent>
+                <div class="event-row" @key="e.Id">
+                    <EventCard Event="e" Compact="true" />
+                </div>
+            </ItemContent>
+            <Placeholder>
+                <div class="event-row"><div class="card h-100 placeholder-glow"><span class="placeholder col-6 m-3"></span></div></div>
+            </Placeholder>
+        </Virtualize>
+    </div>
+}
+
+@code {
+    private const float RowHeight = 96;
+
+    private ICollection<Event> events = [];
+
+    protected override void OnInitialized()
+    {
+        // Cached, pre-sorted snapshot from the service (no per-render sorting or copying).
+        events = EventService.GetAll();
+    }
+}

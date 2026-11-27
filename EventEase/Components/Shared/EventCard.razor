@@ -1,0 +1,149 @@
+@*
+    Displays a single event.
+    - Compact: single-row layout with a fixed height, used by the virtualized event list.
+    - Editable: inputs are two-way bound to a validated draft; the event is only changed via OnSave
+      after the draft passes validation.
+*@
+
+@if (Event is null)
+{
+    <div class="card event-card h-100 border-warning">
+        <div class="card-body text-muted">Event unavailable.</div>
+    </div>
+}
+else if (Compact)
+{
+    <div class="card event-card event-card-compact h-100 shadow-sm">
+        <div class="card-body d-flex align-items-center gap-3">
+            <div class="flex-grow-1 overflow-hidden">
+                <h5 class="card-title text-truncate mb-1">@Event.Name</h5>
+                <div class="text-muted small text-truncate">@Event.Date.ToString(DateFormat) &middot; @Event.Location</div>
+            </div>
+            <div class="d-flex gap-2 flex-shrink-0">
+                <a class="btn btn-outline-primary btn-sm" href="events/@Event.Id">Details</a>
+                <a class="btn btn-primary btn-sm" href="events/@Event.Id/register">Register</a>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <div class="card event-card h-100 shadow-sm">
+        <div class="card-body">
+            <h5 class="card-title">@PreviewName</h5>
+            <p class="card-text mb-1"><strong>Date:</strong> @PreviewDate</p>
+            <p class="card-text"><strong>Location:</strong> @PreviewLocation</p>
+
+            @if (Editable && draft is not null)
+            {
+                <hr />
+                <EditForm Model="draft" OnValidSubmit="SaveAsync" FormName="@($"edit-event-{Event.Id}")">
+                    <DataAnnotationsValidator />
+
+                    <div class="mb-2">
+                        <label class="form-label" for="name-@Event.Id">Event name</label>
+                        <InputTextLive id="@($"name-{Event.Id}")" class="form-control" @bind-Value="draft.Name" />
+                        <ValidationMessage For="() => draft.Name" />
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label" for="date-@Event.Id">Date</label>
+                        <InputDate id="@($"date-{Event.Id}")" class="form-control" @bind-Value="draft.Date"
+                                   ParsingErrorMessage="Please enter a valid date." />
+                        <ValidationMessage For="() => draft.Date" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="location-@Event.Id">Location</label>
+                        <InputTextLive id="@($"location-{Event.Id}")" class="form-control" @bind-Value="draft.Location" />
+                        <ValidationMessage For="() => draft.Location" />
+                    </div>
+
+                    <div class="d-flex gap-2 align-items-center">
+                        <button type="submit" class="btn btn-success btn-sm">Save</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Reset">Reset</button>
+                        @if (statusMessage is not null)
+                        {
+                            <span class="small @(saveFailed ? "text-danger" : "text-success")" role="status">@statusMessage</span>
+                        }
+                    </div>
+                </EditForm>
+            }
+        </div>
+
+        @if (ShowLinks)
+        {
+            <div class="card-footer bg-transparent border-0 d-flex gap-2">
+                <a class="btn btn-outline-primary btn-sm" href="events/@Event.Id">Details</a>
+                <a class="btn btn-primary btn-sm" href="events/@Event.Id/register">Register</a>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private const string DateFormat = "ddd, d MMM yyyy";
+
+    [Parameter, EditorRequired]
+    public Event? Event { get; set; }
+
+    [Parameter]
+    public bool Editable { get; set; }
+
+    [Parameter]
+    public bool Compact { get; set; }
+
+    [Parameter]
+    public bool ShowLinks { get; set; } = true;
+
+    /// <summary>Called with a validated draft. Return true if the save succeeded.</summary>
+    [Parameter]
+    public Func<EventEditModel, Task<bool>>? OnSave { get; set; }
+
+    private EventEditModel? draft;
+    private Event? draftSource;
+    private string? statusMessage;
+    private bool saveFailed;
+
+    // In edit mode the card previews the draft live; otherwise it shows the event itself.
+    private string PreviewName => Editable && draft is not null
+        ? (string.IsNullOrWhiteSpace(draft.Name) ? "(untitled event)" : draft.Name)
+        : Event!.Name;
+
+    private string PreviewDate => Editable && draft is not null
+        ? draft.Date?.ToString(DateFormat) ?? "(no date)"
+        : Event!.Date.ToString(DateFormat);
+
+    private string PreviewLocation => Editable && draft is not null
+        ? (string.IsNullOrWhiteSpace(draft.Location) ? "(no location)" : draft.Location)
+        : Event!.Location;
+
+    protected override void OnParametersSet()
+    {
+        // Only (re)create the draft when a different event instance arrives, so typing isn't lost on re-render.
+        if (Editable && Event is not null && !ReferenceEquals(Event, draftSource))
+        {
+            draftSource = Event;
+            draft = EventEditModel.FromEvent(Event);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (draft is null || OnSave is null)
+        {
+            return;
+        }
+
+        var ok = await OnSave(draft);
+        saveFailed = !ok;
+        statusMessage = ok ? "Saved." : "Could not save changes.";
+    }
+
+    private void Reset()
+    {
+        if (Event is not null)
+        {
+            draft = EventEditModel.FromEvent(Event);
+            statusMessage = null;
+        }
+    }
+}

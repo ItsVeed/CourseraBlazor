@@ -1,0 +1,7 @@
+C:\Users\LeoRichards\Desktop\coursera\Blazor\publish\EventEase.exe
+C:\Users\LeoRichards\Desktop\coursera\Blazor\publish\appsettings.Development.json
+C:\Users\LeoRichards\Desktop\coursera\Blazor\publish\appsettings.json
+C:\Users\LeoRichards\Desktop\coursera\Blazor\publish\EventEase.dll
+C:\Users\LeoRichards\Desktop\coursera\Blazor\publish\EventEase.deps.json
+C:\Users\LeoRichards\Desktop\coursera\Blazor\publish\EventEase.runtimeconfig.json
+C:\Users\LeoRichards\Desktop\coursera\Blazor\publish\EventEase.pdb

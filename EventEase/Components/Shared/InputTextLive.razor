@@ -1,0 +1,12 @@
+@*
+    An InputText that updates its bound value on every keystroke (oninput) instead of on blur (onchange),
+    while still integrating with EditForm validation.
+    Note: "@bind-Value:event="oninput"" does NOT work on InputText - it binds to a non-existent
+    "oninput" parameter and throws "ChangeEventArgs cannot be converted to System.String" at runtime.
+*@
+@inherits InputText
+
+<input @attributes="AdditionalAttributes"
+       class="@CssClass"
+       value="@CurrentValueAsString"
+       @oninput="e => CurrentValueAsString = e.Value?.ToString()" />

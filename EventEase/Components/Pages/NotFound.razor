@@ -1,0 +1,11 @@
+@* Catch-all route: any URL that doesn't match another page (including /events/abc or /events/0) lands here. *@
+@page "/{*path}"
+
+<NotFoundMessage>
+    Sorry, there's nothing at <code>/@Path</code>.
+</NotFoundMessage>
+
+@code {
+    [Parameter]
+    public string? Path { get; set; }
+}

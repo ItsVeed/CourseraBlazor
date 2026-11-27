@@ -1,0 +1,124 @@
+@page "/events/{Id:int:min(1)}/attendance"
+@implements IDisposable
+@inject EventService EventService
+
+@if (summary is null)
+{
+    <NotFoundMessage Title="Event not found">We couldn't find an event with ID @Id.</NotFoundMessage>
+}
+else
+{
+    <PageTitle>Attendance: @summary.Event.Name - EventEase</PageTitle>
+
+    <h1>@summary.Event.Name</h1>
+    <p class="text-muted">@summary.Event.Date.ToString("ddd, d MMM yyyy") &middot; @summary.Event.Location</p>
+
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body"><div class="stat-value">@summary.Registrations</div><div class="stat-label">Registrations</div></div></div></div>
+        <div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body"><div class="stat-value">@summary.TicketsSold / @summary.Capacity</div><div class="stat-label">Tickets booked</div></div></div></div>
+        <div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body"><div class="stat-value">@summary.TicketsCheckedIn</div><div class="stat-label">Checked in</div></div></div></div>
+        <div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body"><div class="stat-value">@summary.AttendanceRate%</div><div class="stat-label">Attendance rate</div></div></div></div>
+    </div>
+
+    <div class="mb-3 col-md-6">
+        <label class="form-label visually-hidden" for="attendeeSearch">Search attendees</label>
+        <input id="attendeeSearch" class="form-control" placeholder="Search by name or email"
+               @bind="search" @bind:event="oninput" @bind:after="ApplyFilter" />
+    </div>
+
+    @if (attendees.Count == 0)
+    {
+        <p class="text-muted">No one has registered yet. <a href="events/@Id/register">Register the first attendee</a>.</p>
+    }
+    else if (filtered.Count == 0)
+    {
+        <p class="text-muted">No attendees match "@search".</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th class="d-none d-md-table-cell">Email</th>
+                        <th>Tickets</th>
+                        <th>Status</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var a in filtered)
+                    {
+                        <tr @key="a.Id">
+                            <td>@a.FullName</td>
+                            <td class="d-none d-md-table-cell">@a.Email</td>
+                            <td>@a.Tickets</td>
+                            <td>
+                                @if (a.IsCheckedIn)
+                                {
+                                    <span class="badge text-bg-success">Checked in @a.CheckedInAt!.Value.ToLocalTime().ToString("HH:mm")</span>
+                                }
+                                else
+                                {
+                                    <span class="badge text-bg-secondary">Not arrived</span>
+                                }
+                            </td>
+                            <td class="text-end">
+                                <button class="btn btn-sm @(a.IsCheckedIn ? "btn-outline-secondary" : "btn-success")"
+                                        @onclick="() => ToggleCheckIn(a)" aria-label="@((a.IsCheckedIn ? "Undo check-in for " : "Check in ") + a.FullName)">
+                                    @(a.IsCheckedIn ? "Undo" : "Check in")
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <div class="d-flex gap-2">
+        <a class="btn btn-outline-secondary" href="attendance">All events</a>
+        <a class="btn btn-outline-secondary" href="events/@Id">Event details</a>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private AttendanceSummary? summary;
+    private IReadOnlyList<Attendee> attendees = [];
+    private List<Attendee> filtered = [];
+    private string search = string.Empty;
+
+    protected override void OnInitialized() => EventService.Changed += OnServiceChanged;
+
+    protected override void OnParametersSet() => Refresh();
+
+    private void Refresh()
+    {
+        summary = EventService.GetAttendanceSummary(Id);
+        attendees = summary is null ? [] : EventService.GetAttendees(Id);
+        ApplyFilter();
+    }
+
+    private void ApplyFilter()
+    {
+        var term = search.Trim();
+        filtered = term.Length == 0
+            ? [.. attendees]
+            : attendees.Where(a => a.FullName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                                   a.Email.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    private void ToggleCheckIn(Attendee attendee) => EventService.SetCheckedIn(attendee.Id, !attendee.IsCheckedIn);
+
+    private void OnServiceChanged() => _ = InvokeAsync(() =>
+    {
+        Refresh();
+        StateHasChanged();
+    });
+
+    public void Dispose() => EventService.Changed -= OnServiceChanged;
+}

@@ -1,0 +1,37 @@
+@* Top-bar indicator showing the current user session. Also triggers the one-time session restore for the circuit. *@
+@implements IDisposable
+@inject UserSessionState Session
+
+<a class="session-tracker text-decoration-none small" href="session" aria-live="polite">
+    @if (!Session.IsLoaded)
+    {
+        <span class="text-muted">Loading session…</span>
+    }
+    else if (Session.IsKnownUser)
+    {
+        <span>Signed in as <strong>@Session.UserName</strong></span>
+        <span class="text-muted"> · @Session.RegisteredEventIds.Count @(Session.RegisteredEventIds.Count == 1 ? "registration" : "registrations")</span>
+        <span class="text-muted"> · since @Session.SessionStarted.ToLocalTime().ToString("HH:mm")</span>
+    }
+    else
+    {
+        <span>Guest</span>
+        <span class="text-muted"> · session since @Session.SessionStarted.ToLocalTime().ToString("HH:mm")</span>
+    }
+</a>
+
+@code {
+    protected override void OnInitialized() => Session.Changed += OnSessionChanged;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await Session.EnsureLoadedAsync();
+        }
+    }
+
+    private void OnSessionChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Session.Changed -= OnSessionChanged;
+}

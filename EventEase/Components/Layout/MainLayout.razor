@@ -1,0 +1,48 @@
+﻿@inherits LayoutComponentBase
+@implements IDisposable
+@inject NavigationManager Navigation
+
+<div class="page">
+    <div class="sidebar">
+        <NavMenu />
+    </div>
+
+    <main>
+        <div class="top-row px-4">
+            <SessionTracker />
+        </div>
+
+        <article class="content px-4">
+            @* Catches exceptions thrown by a page so one failing page doesn't break the whole app. *@
+            <ErrorBoundary @ref="errorBoundary">
+                <ChildContent>
+                    @Body
+                </ChildContent>
+                <ErrorContent>
+                    <div class="alert alert-danger" role="alert">
+                        <h4 class="alert-heading">Something went wrong</h4>
+                        <p class="mb-2">We couldn't display this page. Please try again.</p>
+                        <a class="btn btn-outline-danger btn-sm" href="events">Back to events</a>
+                    </div>
+                </ErrorContent>
+            </ErrorBoundary>
+        </article>
+    </main>
+</div>
+
+<div id="blazor-error-ui" data-nosnippet>
+    An unhandled error has occurred.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">🗙</span>
+</div>
+
+@code {
+    private ErrorBoundary? errorBoundary;
+
+    protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
+
+    // Reset the error boundary when the user navigates away, so the next page renders normally.
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => errorBoundary?.Recover();
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+}

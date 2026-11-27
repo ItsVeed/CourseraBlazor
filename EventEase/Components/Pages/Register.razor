@@ -1,0 +1,212 @@
+@page "/events/{Id:int:min(1)}/register"
+@implements IDisposable
+@inject EventService EventService
+@inject UserSessionState Session
+
+@if (evt is null)
+{
+    <NotFoundMessage Title="Event not found">We couldn't find an event with ID @Id.</NotFoundMessage>
+}
+else if (confirmed is not null)
+{
+    <PageTitle>Registered - EventEase</PageTitle>
+    <h1>You're registered!</h1>
+    <div class="alert alert-success" role="status">
+        Thanks, @confirmed.FullName. We've booked <strong>@confirmed.Tickets @(confirmed.Tickets == 1 ? "ticket" : "tickets")</strong>
+        for <strong>@evt.Name</strong> on @evt.Date.ToString("d MMM yyyy"). A confirmation will be sent to @confirmed.Email.
+    </div>
+    <div class="d-flex gap-2">
+        <a class="btn btn-primary" href="session">View my registrations</a>
+        <a class="btn btn-outline-secondary" href="events">Back to events</a>
+    </div>
+}
+else
+{
+    <PageTitle>Register - EventEase</PageTitle>
+    <h1>Register for @evt.Name</h1>
+    <p class="text-muted">
+        @evt.Date.ToString("ddd, d MMM yyyy") &middot; @evt.Location &middot;
+        <span class="@(seatsRemaining <= 5 ? "text-danger fw-semibold" : "")">@SeatsText</span>
+    </p>
+
+    @if (seatsRemaining <= 0)
+    {
+        <div class="alert alert-warning" role="alert">This event is sold out. Please choose another event.</div>
+        <a class="btn btn-outline-secondary" href="events">Back to events</a>
+    }
+    else
+    {
+        <EditForm EditContext="editContext" OnValidSubmit="HandleValidSubmit" FormName="register" class="col-md-6" novalidate>
+            <DataAnnotationsValidator />
+            <ValidationSummary class="alert alert-danger py-2" />
+
+            <div class="mb-3">
+                <label class="form-label" for="fullName">Full name</label>
+                <InputText id="fullName" class="form-control" autocomplete="name" @bind-Value="registration.FullName" />
+                <ValidationMessage For="() => registration.FullName" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label" for="email">Email</label>
+                <InputText id="email" type="email" class="form-control" autocomplete="email" @bind-Value="registration.Email" />
+                <ValidationMessage For="() => registration.Email" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label" for="phone">Phone <span class="text-muted">(optional)</span></label>
+                <InputText id="phone" type="tel" class="form-control" autocomplete="tel" @bind-Value="registration.Phone" />
+                <ValidationMessage For="() => registration.Phone" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label" for="tickets">Tickets</label>
+                <InputNumber id="tickets" class="form-control" style="max-width: 8rem" min="1" max="@MaxTickets"
+                             @bind-Value="registration.Tickets" ParsingErrorMessage="Please enter a whole number of tickets." />
+                <ValidationMessage For="() => registration.Tickets" />
+            </div>
+
+            <div class="mb-3 form-check">
+                <InputCheckbox id="acceptTerms" class="form-check-input" @bind-Value="registration.AcceptTerms" />
+                <label class="form-check-label" for="acceptTerms">I accept the terms and conditions</label>
+                <ValidationMessage For="() => registration.AcceptTerms" />
+            </div>
+
+            <button type="submit" class="btn btn-primary" disabled="@submitting">
+                @(submitting ? "Registering…" : "Register")
+            </button>
+            <a class="btn btn-outline-secondary" href="events/@evt.Id">Cancel</a>
+        </EditForm>
+    }
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private Event? evt;
+    private int seatsRemaining;
+    private Registration registration = new();
+    private EditContext editContext = new(new Registration());
+    private ValidationMessageStore? serverErrors;
+    private Attendee? confirmed;
+    private bool submitting;
+
+    private int MaxTickets => Math.Min(Registration.MaxTicketsPerRegistration, seatsRemaining);
+
+    private string SeatsText => seatsRemaining switch
+    {
+        <= 0 => "Sold out",
+        1 => "1 seat left",
+        _ => $"{seatsRemaining} seats left",
+    };
+
+    protected override void OnInitialized() => EventService.Changed += OnServiceChanged;
+
+    protected override void OnParametersSet()
+    {
+        evt = EventService.GetById(Id);
+        seatsRemaining = EventService.GetSeatsRemaining(Id);
+        confirmed = null;
+
+        registration = new Registration { EventId = Id };
+        editContext = new EditContext(registration);
+        serverErrors = new ValidationMessageStore(editContext);
+        // Server-side errors (e.g. "already registered") are cleared when the user edits that field or resubmits.
+        editContext.OnFieldChanged += (_, args) => serverErrors.Clear(args.FieldIdentifier);
+        editContext.OnValidationRequested += (_, _) => serverErrors.Clear();
+        PrefillFromSession();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await Session.EnsureLoadedAsync();
+            if (PrefillFromSession())
+            {
+                StateHasChanged();
+            }
+        }
+    }
+
+    /// <summary>Fills empty name/email fields from the user session. Returns true if anything changed.</summary>
+    private bool PrefillFromSession()
+    {
+        if (!Session.IsLoaded || !Session.IsKnownUser)
+        {
+            return false;
+        }
+
+        var changed = false;
+        if (string.IsNullOrWhiteSpace(registration.FullName) && Session.UserName is { } name)
+        {
+            registration.FullName = name;
+            changed = true;
+        }
+        if (string.IsNullOrWhiteSpace(registration.Email) && Session.Email is { } email)
+        {
+            registration.Email = email;
+            changed = true;
+        }
+        return changed;
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        if (submitting)
+        {
+            return;
+        }
+
+        submitting = true;
+        try
+        {
+            var result = EventService.Register(registration, out var attendee);
+            switch (result)
+            {
+                case RegistrationResult.Success:
+                    confirmed = attendee;
+                    await Session.AddRegistrationAsync(Id, attendee!.FullName, attendee.Email);
+                    break;
+                case RegistrationResult.AlreadyRegistered:
+                    AddError(() => registration.Email, "This email is already registered for this event.");
+                    break;
+                case RegistrationResult.NotEnoughSeats:
+                    seatsRemaining = EventService.GetSeatsRemaining(Id);
+                    AddError(() => registration.Tickets,
+                        $"Only {seatsRemaining} {(seatsRemaining == 1 ? "seat is" : "seats are")} left. Please reduce your tickets.");
+                    break;
+                case RegistrationResult.SoldOut:
+                    seatsRemaining = 0;
+                    break;
+                case RegistrationResult.EventNotFound:
+                    evt = null;
+                    break;
+                default:
+                    serverErrors!.Add(new FieldIdentifier(registration, string.Empty),
+                        "We couldn't process your registration. Please check your details and try again.");
+                    editContext.NotifyValidationStateChanged();
+                    break;
+            }
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private void AddError(System.Linq.Expressions.Expression<Func<object>> field, string message)
+    {
+        serverErrors!.Add(field, message);
+        editContext.NotifyValidationStateChanged();
+    }
+
+    // Keep the "seats left" figure live while other people register.
+    private void OnServiceChanged() => _ = InvokeAsync(() =>
+    {
+        seatsRemaining = EventService.GetSeatsRemaining(Id);
+        StateHasChanged();
+    });
+
+    public void Dispose() => EventService.Changed -= OnServiceChanged;
+}
